@@ -1,6 +1,7 @@
 import random
 from collections import deque
 
+
 class Pile:
 
     def __init__(self):
@@ -37,6 +38,10 @@ class File:
     def enfiler(self, element):
         self._elements.append(element)
 
+    def enfiler_devant(self, element):
+        """Remet un élément en tête de file (sert à annuler un 'défiler')."""
+        self._elements.appendleft(element)
+
     def defiler(self):
         if self.est_vide():
             raise IndexError("File vide")
@@ -48,6 +53,7 @@ class File:
     def taille(self):
         return len(self._elements)
 
+
 COULEURS = ["♠", "♥", "♦", "♣"]
 ROUGES = {"♥", "♦"}
 NOMS = {1: "A", 11: "J", 12: "Q", 13: "K"}
@@ -55,8 +61,8 @@ NOMS = {1: "A", 11: "J", 12: "Q", 13: "K"}
 
 class Carte:
     def __init__(self, valeur, couleur):
-        self.valeur = valeur    
-        self.couleur = couleur    
+        self.valeur = valeur
+        self.couleur = couleur
         self.visible = False
 
     def est_rouge(self):
@@ -67,14 +73,31 @@ class Carte:
             return "[??]"
         return f"{NOMS.get(self.valeur, self.valeur)}{self.couleur}"
 
-class Solitaire:
-    def __init__(self):
-        self.pioche = File()                                 
-        self.defausse = Pile()                               
-        self.fondations = [Pile() for _ in range(4)]       
-        self.colonnes = [Pile() for _ in range(7)]            
-        self._distribuer()
 
+class Solitaire:
+    """
+    Chaque coup réussi est enregistré sous forme de tuple dans une Pile
+    (self.historique). Formats :
+
+      ("piocher",)                      une carte pioche -> défausse
+      ("recycler",)                     défausse recyclée dans la pioche
+      ("dc", n)                         défausse -> colonne n
+      ("df", f)                         défausse -> fondation f
+      ("cf", n, f, retourne)            colonne n -> fondation f
+      ("cc", src, dst, nb, retourne)    colonne src -> colonne dst
+
+    'retourne' vaut True si le coup a fait retourner une carte cachée dans la
+    colonne source : il faudra la recacher en cas d'annulation.
+    """
+
+    def __init__(self):
+        self.pioche = File()
+        self.defausse = Pile()
+        self.fondations = [Pile() for _ in range(4)]
+        self.colonnes = [Pile() for _ in range(7)]
+        self.historique = Pile()  
+        self.annules = Pile()      
+        self._distribuer()
 
     def _distribuer(self):
         paquet = [Carte(v, c) for c in COULEURS for v in range(1, 14)]
@@ -92,7 +115,7 @@ class Solitaire:
     def peut_aller_sur_colonne(carte, destination):
         sommet = destination.sommet()
         if sommet is None:
-            return carte.valeur == 13 
+            return carte.valeur == 13
         return (sommet.visible
                 and sommet.est_rouge() != carte.est_rouge()
                 and sommet.valeur == carte.valeur + 1)
@@ -109,9 +132,13 @@ class Solitaire:
 
     @staticmethod
     def _retourner_sommet(colonne):
+        """Retourne la carte du dessus si elle est cachée.
+        Renvoie True si une carte a effectivement été retournée."""
         sommet = colonne.sommet()
         if sommet is not None and not sommet.visible:
             sommet.visible = True
+            return True
+        return False
 
     def _executer(self, action):
         nom = action[0]
@@ -140,7 +167,6 @@ class Solitaire:
             for carte in cartes:
                 self.pioche.enfiler(carte)
             return ("recycler",)
-
         carte = self.pioche.defiler()
         carte.visible = True
         self.defausse.empiler(carte)
@@ -175,52 +201,72 @@ class Solitaire:
         return ("cf", n, f, retourne)
 
     def _exec_cc(self, src, dst, nb):
-        """Déplace nb cartes de src vers dst, en passant par une pile
-        temporaire pour respecter la logique LIFO."""
         source, destination = self.colonnes[src], self.colonnes[dst]
         if src == dst or nb < 1 or nb > source.taille():
             return None
-
         temp = Pile()
         for _ in range(nb):
             temp.empiler(source.depiler())
-
         carte_du_bas = temp.sommet()
         valide = (carte_du_bas.visible
                   and self.peut_aller_sur_colonne(carte_du_bas, destination))
-
         if valide:
             while not temp.est_vide():
                 destination.empiler(temp.depiler())
             retourne = self._retourner_sommet(source)
             return ("cc", src, dst, nb, retourne)
-
         while not temp.est_vide():
             source.empiler(temp.depiler())
         return None
+
+    def _inverser(self, action):
+        nom = action[0]
+
+        if nom == "piocher":
+            carte = self.defausse.depiler()
+            carte.visible = False
+            self.pioche.enfiler_devant(carte)
+        elif nom == "recycler":
+            while not self.pioche.est_vide():
+                carte = self.pioche.defiler()
+                carte.visible = True
+                self.defausse.empiler(carte)
+        elif nom == "dc":
+            carte = self.colonnes[action[1]].depiler()
+            self.defausse.empiler(carte)
+        elif nom == "df":
+            carte = self.fondations[action[1]].depiler()
+            self.defausse.empiler(carte)
+        elif nom == "cf":
+            _, n, f, retourne = action
+            source = self.colonnes[n]
+            if retourne:
+                source.sommet().visible = False
+            source.empiler(self.fondations[f].depiler())
+        elif nom == "cc":
+            _, src, dst, nb, retourne = action
+            source, destination = self.colonnes[src], self.colonnes[dst]
+            if retourne:
+                source.sommet().visible = False
+            temp = Pile()
+            for _ in range(nb):
+                temp.empiler(destination.depiler())
+            while not temp.est_vide():
+                source.empiler(temp.depiler())
+
 
     def _jouer(self, action):
         realise = self._executer(action)
         if realise is None:
             return False
         self.historique.empiler(realise)
-        self.annules = Pile()    
+        self.annules = Pile()      
         return True
 
     def piocher(self):
         """Défile une carte de la pioche vers la défausse.
         Si la pioche est vide, on recycle la défausse dans la pioche."""
         return self._jouer(("piocher",))
-
-    def defausse_vers_colonne(self, n):
-        carte = self.defausse.sommet()
-        if carte is None:
-            return False
-        destination = self.colonnes[n]
-        if not self.peut_aller_sur_colonne(carte, destination):
-            return False
-        destination.empiler(self.defausse.depiler())
-        return True
 
     def defausse_vers_colonne(self, n):
         return self._jouer(("dc", n))
@@ -241,6 +287,7 @@ class Solitaire:
         return not self.annules.est_vide()
 
     def annuler(self):
+        """Annule le dernier coup. Renvoie False s'il n'y a rien à annuler."""
         if not self.peut_annuler():
             return False
         action = self.historique.depiler()
@@ -249,6 +296,7 @@ class Solitaire:
         return True
 
     def refaire(self):
+        """Rejoue le dernier coup annulé. Renvoie False s'il n'y en a pas."""
         if not self.peut_refaire():
             return False
         action = self.annules.depiler()
@@ -285,8 +333,8 @@ AIDE = """Commandes :
   df             défausse -> fondation
   cf N           colonne N -> fondation
   cc A B [nb]    colonne A -> colonne B (nb cartes, 1 par défaut)
-  annuler        annuler le dernier coup
-  refaire        rejouer le dernier coup annulé
+  u              annuler le dernier coup
+  r              rétablir le coup annulé
   q              quitter"""
 
 
