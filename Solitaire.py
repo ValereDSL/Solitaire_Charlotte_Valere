@@ -1,11 +1,3 @@
-"""
-Solitaire (Klondike) en console - Base du projet
-
-Structures de données utilisées :
-  - Pile (LIFO) : les 7 colonnes, les 4 fondations et la défausse
-  - File (FIFO) : la pioche
-"""
-
 import random
 from collections import deque
 
@@ -121,27 +113,104 @@ class Solitaire:
         if sommet is not None and not sommet.visible:
             sommet.visible = True
 
+    def _executer(self, action):
+        nom = action[0]
+        if nom == "piocher" or nom == "recycler":
+            return self._exec_piocher()
+        if nom == "dc":
+            return self._exec_dc(action[1])
+        if nom == "df":
+            return self._exec_df()
+        if nom == "cf":
+            return self._exec_cf(action[1])
+        if nom == "cc":
+            return self._exec_cc(action[1], action[2], action[3])
+        return None
 
-    def piocher(self):
-        """Défile une carte de la pioche vers la défausse.
-        Si la pioche est vide, on recycle la défausse dans la pioche."""
+    def _exec_piocher(self):
         if self.pioche.est_vide():
             if self.defausse.est_vide():
-                return False
+                return None
             cartes = []
             while not self.defausse.est_vide():
                 carte = self.defausse.depiler()
                 carte.visible = False
                 cartes.append(carte)
-            cartes.reverse()  
+            cartes.reverse()
             for carte in cartes:
                 self.pioche.enfiler(carte)
-            return True
+            return ("recycler",)
 
         carte = self.pioche.defiler()
         carte.visible = True
         self.defausse.empiler(carte)
+        return ("piocher",)
+
+    def _exec_dc(self, n):
+        carte = self.defausse.sommet()
+        if carte is None:
+            return None
+        destination = self.colonnes[n]
+        if not self.peut_aller_sur_colonne(carte, destination):
+            return None
+        destination.empiler(self.defausse.depiler())
+        return ("dc", n)
+
+    def _exec_df(self):
+        carte = self.defausse.sommet()
+        if carte is None or not self.peut_aller_sur_fondation(carte):
+            return None
+        f = COULEURS.index(carte.couleur)
+        self.fondations[f].empiler(self.defausse.depiler())
+        return ("df", f)
+
+    def _exec_cf(self, n):
+        source = self.colonnes[n]
+        carte = source.sommet()
+        if carte is None or not self.peut_aller_sur_fondation(carte):
+            return None
+        f = COULEURS.index(carte.couleur)
+        self.fondations[f].empiler(source.depiler())
+        retourne = self._retourner_sommet(source)
+        return ("cf", n, f, retourne)
+
+    def _exec_cc(self, src, dst, nb):
+        """Déplace nb cartes de src vers dst, en passant par une pile
+        temporaire pour respecter la logique LIFO."""
+        source, destination = self.colonnes[src], self.colonnes[dst]
+        if src == dst or nb < 1 or nb > source.taille():
+            return None
+
+        temp = Pile()
+        for _ in range(nb):
+            temp.empiler(source.depiler())
+
+        carte_du_bas = temp.sommet()
+        valide = (carte_du_bas.visible
+                  and self.peut_aller_sur_colonne(carte_du_bas, destination))
+
+        if valide:
+            while not temp.est_vide():
+                destination.empiler(temp.depiler())
+            retourne = self._retourner_sommet(source)
+            return ("cc", src, dst, nb, retourne)
+
+        while not temp.est_vide():
+            source.empiler(temp.depiler())
+        return None
+
+    def _jouer(self, action):
+        realise = self._executer(action)
+        if realise is None:
+            return False
+        self.historique.empiler(realise)
+        self.annules = Pile()    
         return True
+
+    def piocher(self):
+        """Défile une carte de la pioche vers la défausse.
+        Si la pioche est vide, on recycle la défausse dans la pioche."""
+        return self._jouer(("piocher",))
 
     def defausse_vers_colonne(self, n):
         carte = self.defausse.sommet()
@@ -153,45 +222,39 @@ class Solitaire:
         destination.empiler(self.defausse.depiler())
         return True
 
+    def defausse_vers_colonne(self, n):
+        return self._jouer(("dc", n))
+
     def defausse_vers_fondation(self):
-        carte = self.defausse.sommet()
-        if carte is None or not self.peut_aller_sur_fondation(carte):
-            return False
-        self.fondations[COULEURS.index(carte.couleur)].empiler(self.defausse.depiler())
-        return True
+        return self._jouer(("df",))
 
     def colonne_vers_fondation(self, n):
-        source = self.colonnes[n]
-        carte = source.sommet()
-        if carte is None or not self.peut_aller_sur_fondation(carte):
-            return False
-        self.fondations[COULEURS.index(carte.couleur)].empiler(source.depiler())
-        self._retourner_sommet(source)
-        return True
+        return self._jouer(("cf", n))
 
     def colonne_vers_colonne(self, src, dst, nb=1):
-        """Déplace nb cartes de la colonne src vers dst, en passant par une
-        pile temporaire pour respecter la logique LIFO."""
-        source, destination = self.colonnes[src], self.colonnes[dst]
-        if src == dst or nb < 1 or nb > source.taille():
+        return self._jouer(("cc", src, dst, nb))
+
+    def peut_annuler(self):
+        return not self.historique.est_vide()
+
+    def peut_refaire(self):
+        return not self.annules.est_vide()
+
+    def annuler(self):
+        if not self.peut_annuler():
             return False
+        action = self.historique.depiler()
+        self._inverser(action)
+        self.annules.empiler(action)
+        return True
 
-        temp = Pile()
-        for _ in range(nb):
-            temp.empiler(source.depiler())
-
-        carte_du_bas = temp.sommet() 
-        valide = carte_du_bas.visible and self.peut_aller_sur_colonne(carte_du_bas, destination)
-
-        if valide:
-            while not temp.est_vide():
-                destination.empiler(temp.depiler())
-            self._retourner_sommet(source)
-        else:
-            while not temp.est_vide():
-                source.empiler(temp.depiler())
-        return valide
-
+    def refaire(self):
+        if not self.peut_refaire():
+            return False
+        action = self.annules.depiler()
+        realise = self._executer(action)
+        self.historique.empiler(realise)
+        return True
 
     def afficher(self):
         print("\n" + "=" * 50)
@@ -222,6 +285,8 @@ AIDE = """Commandes :
   df             défausse -> fondation
   cf N           colonne N -> fondation
   cc A B [nb]    colonne A -> colonne B (nb cartes, 1 par défaut)
+  annuler        annuler le dernier coup
+  refaire        rejouer le dernier coup annulé
   q              quitter"""
 
 
@@ -250,6 +315,16 @@ def main():
             elif cmd == "cc":
                 nb = int(args[2]) if len(args) > 2 else 1
                 ok = jeu.colonne_vers_colonne(int(args[0]) - 1, int(args[1]) - 1, nb)
+            elif cmd == "u":
+                ok = jeu.annuler()
+                if not ok:
+                    print("Rien à annuler.")
+                    continue
+            elif cmd == "r":
+                ok = jeu.refaire()
+                if not ok:
+                    print("Rien à rétablir.")
+                    continue
             else:
                 print("Commande inconnue.\n" + AIDE)
                 continue
@@ -266,5 +341,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-    

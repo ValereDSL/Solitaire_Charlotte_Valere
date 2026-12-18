@@ -3,13 +3,13 @@ from tkinter import messagebox
 
 from Solitaire import Solitaire, COULEURS, NOMS
 
-CW, CH = 80, 110           
-GAP = 20                   
+CW, CH = 80, 110
+GAP = 20
 MARGIN = 20
-TOP_Y = 20                  
-TAB_Y = 170                 
-DECALAGE_CACHEE = 18         
-DECALAGE_VISIBLE = 30        
+TOP_Y = 20
+TAB_Y = 170
+DECALAGE_CACHEE = 18
+DECALAGE_VISIBLE = 30
 LARGEUR = 2 * MARGIN + 7 * CW + 6 * GAP
 HAUTEUR = 720
 
@@ -31,6 +31,10 @@ class SolitaireGUI:
         barre.pack(fill="x")
         tk.Button(barre, text="Nouvelle partie", command=self.nouvelle_partie).pack(
             side="left", padx=8, pady=6)
+        self.btn_annuler = tk.Button(barre, text="↶ Annuler", command=self.annuler)
+        self.btn_annuler.pack(side="left", padx=4, pady=6)
+        self.btn_refaire = tk.Button(barre, text="↷ Rétablir", command=self.refaire)
+        self.btn_refaire.pack(side="left", padx=4, pady=6)
 
         self.canvas = tk.Canvas(root, width=LARGEUR, height=HAUTEUR,
                                 bg=COULEUR_TAPIS, highlightthickness=0)
@@ -41,6 +45,15 @@ class SolitaireGUI:
         self.canvas.bind("<ButtonRelease-1>", self.on_release)
         self.canvas.bind("<Double-Button-1>", self.on_double)
 
+        # Raccourcis clavier (Ctrl sur Windows/Linux, Cmd sur Mac)
+        for mod in ("Control", "Command"):
+            try:
+                root.bind(f"<{mod}-z>", lambda e: self.annuler())
+                root.bind(f"<{mod}-y>", lambda e: self.refaire())
+                root.bind(f"<{mod}-Shift-Z>", lambda e: self.refaire())
+            except tk.TclError:
+                pass
+
         self.jeu = None
         self.drag = None
         self.nouvelle_partie()
@@ -50,7 +63,27 @@ class SolitaireGUI:
         self.drag = None
         self.dessiner()
 
+    # ---------------------------------------------------------- annuler / refaire
 
+    def annuler(self):
+        if self.drag:
+            return
+        self.jeu.annuler()
+        self.dessiner()
+
+    def refaire(self):
+        if self.drag:
+            return
+        self.jeu.refaire()
+        self.dessiner()
+
+    def maj_boutons(self):
+        self.btn_annuler.config(
+            state="normal" if self.jeu.peut_annuler() else "disabled")
+        self.btn_refaire.config(
+            state="normal" if self.jeu.peut_refaire() else "disabled")
+
+    # ---------------------------------------------------------------- dessin
 
     def dessiner_carte(self, x, y, carte):
         c = self.canvas
@@ -90,7 +123,6 @@ class SolitaireGUI:
         jeu, drag = self.jeu, self.drag
         source = drag["source"] if drag else None
 
-
         if jeu.pioche.taille() > 0:
             c.create_rectangle(col_x(0), TOP_Y, col_x(0) + CW, TOP_Y + CH,
                                fill=COULEUR_DOS, outline="white", width=2)
@@ -110,14 +142,12 @@ class SolitaireGUI:
         else:
             self.dessiner_vide(col_x(1), TOP_Y)
 
-
         for i, fondation in enumerate(jeu.fondations):
             cartes = list(fondation)
             if cartes:
                 self.dessiner_carte(col_x(3 + i), TOP_Y, cartes[-1])
             else:
                 self.dessiner_vide(col_x(3 + i), TOP_Y, COULEURS[i])
-
 
         for i, colonne in enumerate(jeu.colonnes):
             cartes = list(colonne)
@@ -129,14 +159,15 @@ class SolitaireGUI:
             for carte, y in zip(cartes, self.ys_colonne(cartes)):
                 self.dessiner_carte(col_x(i), y, carte)
 
-
         if drag:
             for k, carte in enumerate(drag["cartes"]):
                 self.dessiner_carte(drag["x"] - drag["dx"],
                                     drag["y"] - drag["dy"] + k * DECALAGE_VISIBLE,
                                     carte)
 
+        self.maj_boutons()
 
+    # ---------------------------------------------------------------- souris
 
     @staticmethod
     def colonne_a(x):
@@ -158,11 +189,10 @@ class SolitaireGUI:
         if y >= TAB_Y:
             cartes = list(self.jeu.colonnes[i])
             ys = self.ys_colonne(cartes)
-            for idx in range(len(cartes) - 1, -1, -1): 
+            for idx in range(len(cartes) - 1, -1, -1):
                 if ys[idx] <= y <= ys[idx] + CH:
                     return ("colonne", i, idx)
         return None
-
 
     def on_press(self, e):
         cible = self.trouver(e.x, e.y)
@@ -205,7 +235,6 @@ class SolitaireGUI:
         self.drag = None
         source = d["source"]
 
-
         centre = e.x - d["dx"] + CW / 2
         i = round((centre - MARGIN - CW / 2) / (CW + GAP))
 
@@ -235,7 +264,7 @@ class SolitaireGUI:
             self.jeu.defausse_vers_fondation()
         elif cible[0] == "colonne":
             _, i, idx = cible
-            if idx == self.jeu.colonnes[i].taille() - 1:  
+            if idx == self.jeu.colonnes[i].taille() - 1:
                 self.jeu.colonne_vers_fondation(i)
         self.dessiner()
         self.verifier_victoire()
