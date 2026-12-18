@@ -9,11 +9,6 @@ Structures de données utilisées :
 import random
 from collections import deque
 
-
-# ---------------------------------------------------------------------------
-# Structures de données
-# ---------------------------------------------------------------------------
-
 class Pile:
 
     def __init__(self):
@@ -61,11 +56,6 @@ class File:
     def taille(self):
         return len(self._elements)
 
-
-# ---------------------------------------------------------------------------
-# Cartes
-# ---------------------------------------------------------------------------
-
 COULEURS = ["♠", "♥", "♦", "♣"]
 ROUGES = {"♥", "♦"}
 NOMS = {1: "A", 11: "J", 12: "Q", 13: "K"}
@@ -73,8 +63,8 @@ NOMS = {1: "A", 11: "J", 12: "Q", 13: "K"}
 
 class Carte:
     def __init__(self, valeur, couleur):
-        self.valeur = valeur      # 1 (As) à 13 (Roi)
-        self.couleur = couleur    # ♠ ♥ ♦ ♣
+        self.valeur = valeur    
+        self.couleur = couleur    
         self.visible = False
 
     def est_rouge(self):
@@ -85,42 +75,32 @@ class Carte:
             return "[??]"
         return f"{NOMS.get(self.valeur, self.valeur)}{self.couleur}"
 
-# ---------------------------------------------------------------------------
-# Jeu
-# ---------------------------------------------------------------------------
-
 class Solitaire:
     def __init__(self):
-        self.pioche = File()                                  # File
-        self.defausse = Pile()                                # Pile
-        self.fondations = [Pile() for _ in range(4)]          # 4 Piles
-        self.colonnes = [Pile() for _ in range(7)]            # 7 Piles
+        self.pioche = File()                                 
+        self.defausse = Pile()                               
+        self.fondations = [Pile() for _ in range(4)]       
+        self.colonnes = [Pile() for _ in range(7)]            
         self._distribuer()
 
-    # ----- Mise en place -----------------------------------------------------
 
     def _distribuer(self):
         paquet = [Carte(v, c) for c in COULEURS for v in range(1, 14)]
         random.shuffle(paquet)
-
-        # Colonne i reçoit i+1 cartes, seule la dernière est visible
         for i, colonne in enumerate(self.colonnes):
             for j in range(i + 1):
                 carte = paquet.pop()
                 carte.visible = (j == i)
                 colonne.empiler(carte)
 
-        # Le reste forme la pioche (une File)
         for carte in paquet:
             self.pioche.enfiler(carte)
-
-    # ----- Règles ------------------------------------------------------------
 
     @staticmethod
     def peut_aller_sur_colonne(carte, destination):
         sommet = destination.sommet()
         if sommet is None:
-            return carte.valeur == 13  # seul un Roi sur colonne vide
+            return carte.valeur == 13 
         return (sommet.visible
                 and sommet.est_rouge() != carte.est_rouge()
                 and sommet.valeur == carte.valeur + 1)
@@ -141,7 +121,6 @@ class Solitaire:
         if sommet is not None and not sommet.visible:
             sommet.visible = True
 
-    # ----- Actions -----------------------------------------------------------
 
     def piocher(self):
         """Défile une carte de la pioche vers la défausse.
@@ -154,7 +133,7 @@ class Solitaire:
                 carte = self.defausse.depiler()
                 carte.visible = False
                 cartes.append(carte)
-            cartes.reverse()  # on retrouve l'ordre initial de la pioche
+            cartes.reverse()  
             for carte in cartes:
                 self.pioche.enfiler(carte)
             return True
@@ -201,7 +180,7 @@ class Solitaire:
         for _ in range(nb):
             temp.empiler(source.depiler())
 
-        carte_du_bas = temp.sommet()  # la plus profonde du paquet déplacé
+        carte_du_bas = temp.sommet() 
         valide = carte_du_bas.visible and self.peut_aller_sur_colonne(carte_du_bas, destination)
 
         if valide:
@@ -209,11 +188,10 @@ class Solitaire:
                 destination.empiler(temp.depiler())
             self._retourner_sommet(source)
         else:
-            while not temp.est_vide():  # on remet tout comme avant
+            while not temp.est_vide():
                 source.empiler(temp.depiler())
         return valide
 
-    # ----- Affichage ---------------------------------------------------------
 
     def afficher(self):
         print("\n" + "=" * 50)
@@ -237,10 +215,6 @@ class Solitaire:
             print(texte)
         print("=" * 50)
 
-
-# ---------------------------------------------------------------------------
-# Boucle principale
-# ---------------------------------------------------------------------------
 
 AIDE = """Commandes :
   p              piocher
